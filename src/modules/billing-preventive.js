@@ -1,9 +1,11 @@
-export function preventiveRows(samples,labs,billing,today=new Date().toISOString().slice(0,10)){
- const official=new Set(labs.filter(x=>x.officialEntryAt).map(x=>x.sampleId));
+import {hasOfficialBillingEvidence} from './billing-eligibility.js';
+export function preventiveRows(samples,labs,billing,today=new Date().toISOString().slice(0,10),{canReadLaboratory=true}={}){
+ const official=new Set(canReadLaboratory?labs.filter(x=>x.officialEntryAt).map(x=>x.sampleId):billing.filter(hasOfficialBillingEvidence).map(x=>x.sampleId));
  const billed=new Set(billing.map(x=>x.sampleId));
  return samples.flatMap(s=>{
  const w=s.workflow||{};let kind,action;
- if(official.has(s.id)){if(billed.has(s.id))return [];kind='Inconsistencia';action='Revisar integración';}
+ if(w.decisionStatus==='DETENIDA'&&billed.has(s.id)){kind='Inconsistencia';action='Muestra detenida con facturación existente';}
+ else if(official.has(s.id)){if(billed.has(s.id))return [];kind='Inconsistencia';action='Revisar integración';}
  else if(billed.has(s.id)){kind='Inconsistencia';action='Verificar ingreso oficial';}
  else if(w.decisionStatus==='DETENIDA'){kind='Detenida';action='Consulta independiente';}
  else if(w.workflowStage==='WAITING'){kind='En espera';action='Decisión operativa';}

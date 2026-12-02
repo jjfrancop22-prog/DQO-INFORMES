@@ -461,7 +461,7 @@ const startupManager=new StartupManager({
   onReady:async status=>{
     window.pepEnterpriseSessionGate=startupManager.sessionGate;
     window.pepStartupManager=startupManager;
-    if(status.sessionUnlocked)toast('PEP V5.0.2-A7.0.88 listo · Sincronización verificada');
+    if(status.sessionUnlocked)toast('PEP V5.0.2-A7.0.89 listo · Sincronización verificada');
   },
   onError:async error=>{
     if($('dbStatus'))$('dbStatus').textContent='ERROR';

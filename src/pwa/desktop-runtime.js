@@ -1,5 +1,5 @@
 let deferredInstallPrompt=null;
-const PWA_RELEASE='A7.0.88';
+const PWA_RELEASE='A7.0.89';
 const isStandalone=()=>window.matchMedia?.('(display-mode: standalone)').matches||window.navigator.standalone===true;
 const byId=id=>document.getElementById(id);
 function setInstallVisible(show){for(const id of ['pepInstallApp','pepInstallAppHeader']){const el=byId(id);if(el)el.style.display=show&&!isStandalone()?'inline-flex':'none'}}
@@ -45,7 +45,7 @@ if('serviceWorker' in navigator && !localDevelopment){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!hadController){hadController=true;return}const bar=byId('pepPwaUpdate');if(!bar)return;const btn=bar.querySelector('button');btn.disabled=false;btn.textContent='Recargar cuando esté listo';btn.dataset.ready='true';bar.querySelector('span').textContent='Actualización preparada. Guarde su trabajo antes de recargar.';});
   window.addEventListener('load',async()=>{
     try{
-      const reg=await navigator.serviceWorker.register('/service-worker.js?v=502A7088',{updateViaCache:'none'});
+      const reg=await navigator.serviceWorker.register('/service-worker.js?v=502A7089',{updateViaCache:'none'});
       if(reg.waiting)showUpdate(reg);
       reg.addEventListener('updatefound',()=>{
         const worker=reg.installing;if(!worker)return;
