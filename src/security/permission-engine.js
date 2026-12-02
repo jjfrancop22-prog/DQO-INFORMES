@@ -59,7 +59,8 @@ export class PermissionEngine{
   async init(){
     const persisted=await getAll(STORES.roles).catch(()=>[]);
     for(const row of persisted){
-      const id=normalizeRoleId(row?.id||row?.name||row?.role);
+      const rawId=row?.id||row?.name||row?.role;
+      const id=canonicalRoleId(rawId)||normalizeRoleId(rawId);
       if(!id)continue;
       const permissions=Array.isArray(row.permissions)?row.permissions:Array.isArray(row.allowedPermissions)?row.allowedPermissions:null;
       if(permissions)this.roles.set(id,{id,label:row.label||row.name||id,permissions:[...new Set(permissions)] ,source:'LOCAL_ROLE_STORE'});
@@ -67,7 +68,7 @@ export class PermissionEngine{
     return this;
   }
   listRoles(){return [...this.roles.values()].map(r=>({...r,permissions:[...(r.permissions||[])]}))}
-  getRole(roleId){return this.roles.get(normalizeRoleId(roleId))||null}
+  getRole(roleId){return this.roles.get(canonicalRoleId(roleId)||normalizeRoleId(roleId))||null}
   permissionsFor(roleId){return new Set(this.getRole(roleId)?.permissions||[])}
   claimPermissions(){
     const c=this.identityContext?.claims||{};
@@ -82,7 +83,10 @@ export class PermissionEngine{
     const current=canonicalRoleId(this.identityContext?.role);
     return {role:current||resolved.role,claimRole:resolved.role,source:this.identityContext?.roleSource||resolved.source,raw:this.identityContext?.roleClaimRaw??resolved.raw};
   }
-  effectivePermissions(roleId=this.identityContext?.role||'LOCAL_LEGACY'){const out=this.permissionsFor(roleId);for(const p of this.claimPermissions())out.add(p);return out}
+  effectivePermissions(roleId=this.identityContext?.role||'LOCAL_LEGACY'){const out=this.permissionsFor(roleId);for(const p of this.claimPermissions())out.add(p);
+    // Billing is an intrinsic capability of the authenticated billing role, not a device-local preference.
+    if(this.identityContext?.authenticated && this.roleResolution().claimRole==='FACTURACION' && canonicalRoleId(roleId)==='FACTURACION'){out.add(SECURITY_PERMISSIONS.BILLING_READ);out.add(SECURITY_PERMISSIONS.BILLING_WRITE)}
+    return out}
   can(roleId,permission){return this.effectivePermissions(roleId).has(permission)}
 }
 

@@ -13,7 +13,7 @@ import {sampleRegistryService as service} from './modules/sample-registry.js';
 import {laboratoryService as labService} from './modules/laboratory.js';
 import {reportsUI} from './modules/reports-ui.js';
 import {reportsService} from './modules/reports.js';
-import {billingUI} from './modules/billing-ui.js?v=85';
+import {billingUI} from './modules/billing-ui.js?v=87';
 import {receivablesUI} from './modules/receivables-ui.js';
 import {trackingUI} from './modules/tracking-ui.js';
 import {dashboardUI} from './modules/dashboard-ui.js?v=70';
@@ -459,7 +459,7 @@ const startupManager=new StartupManager({
   onReady:async status=>{
     window.pepEnterpriseSessionGate=startupManager.sessionGate;
     window.pepStartupManager=startupManager;
-    if(status.sessionUnlocked)toast('PEP V5.0.2-A7.0.86 listo · Sincronización verificada');
+    if(status.sessionUnlocked)toast('PEP V5.0.2-A7.0.87 listo · Sincronización verificada');
   },
   onError:async error=>{
     if($('dbStatus'))$('dbStatus').textContent='ERROR';

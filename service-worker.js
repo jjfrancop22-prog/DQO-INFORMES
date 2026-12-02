@@ -1,4 +1,4 @@
-const SW_VERSION='A7.0.86';
+const SW_VERSION='A7.0.87';
 const CACHE_NAME='pep-enterprise-static-v502a7085';
 const STATIC_ASSETS=['/manifest.webmanifest','/icons/pep-192.png','/icons/pep-512.png','/icons/psi-institucional.jpg'];
 
