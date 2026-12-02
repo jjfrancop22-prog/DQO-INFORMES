@@ -22,7 +22,10 @@ export class EnterpriseSessionGate{
     document.body.classList.add('enterprise-locked');this.bind();
     $("enterpriseLoginSubmit").disabled=false;$("enterpriseLoginSubmit").textContent="Iniciar sesión";
     const session=this.sessions().current();
-    if(this.roleIsValid(session)&&this.sessions().enterpriseSessionValid(session))await this.unlock({restoreLive:true,announce:false,preserveMarker:true});
+    if(this.roleIsValid(session)&&this.sessions().enterpriseSessionValid(session)){
+      try{await this.security.authRuntime.refreshToken();await this.unlock({restoreLive:true,announce:false,preserveMarker:true});}
+      catch(e){await this.lock("No se pudo verificar la sesión restaurada. Inicie sesión nuevamente.");}
+    }
     else{
       this.sessions().endEnterpriseSession();
       if(session?.authenticated)await this.security.authRuntime.signOut().catch(()=>{});
