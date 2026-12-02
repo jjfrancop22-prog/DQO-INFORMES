@@ -3,6 +3,7 @@ import {securityManager} from '../security/security-manager.js';
 const FINANCIAL_MODULES=new Set(['billing','receivables']);
 let unlocked=false;
 let pendingResolve=null;
+let pendingAccess=null;
 
 function el(id){return document.getElementById(id)}
 function clearErrors(){const e=el('finSecError');if(e)e.textContent=''}
@@ -43,10 +44,12 @@ async function requestAccess(){
   if(unlocked)return true;
   inject();
   const s=currentSession();
-  if(!s.authenticated||!s.email)return false;
-  return new Promise(resolve=>{pendingResolve=resolve;show()});
+  if(!s.authenticated||!s.email)throw new Error('Inicie sesión nuevamente para acceder a Facturación.');
+  if(pendingAccess)return pendingAccess;
+  pendingAccess=new Promise(resolve=>{pendingResolve=resolve;show()});
+  try{return await pendingAccess}finally{pendingAccess=null}
 }
-function lock(){unlocked=false;document.dispatchEvent(new CustomEvent('pep:financial-lock'));}
+function lock(){unlocked=false;if(pendingResolve)hide(false);document.dispatchEvent(new CustomEvent('pep:financial-lock'));}
 async function changePassword(){
   alert('La contraseña financiera ahora corresponde a la contraseña del usuario en Firebase. Para cambiarla use Sistema → Seguridad → Usuarios Firebase.');
   return false;

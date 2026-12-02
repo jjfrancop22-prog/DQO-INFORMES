@@ -1,5 +1,5 @@
-const SW_VERSION='A7.0.72';
-const CACHE_NAME='pep-enterprise-static-v502a7072';
+const SW_VERSION='A7.0.86';
+const CACHE_NAME='pep-enterprise-static-v502a7085';
 const STATIC_ASSETS=['/manifest.webmanifest','/icons/pep-192.png','/icons/pep-512.png','/icons/psi-institucional.jpg'];
 
 self.addEventListener('install',event=>{
