@@ -12,26 +12,26 @@ function labHistory(entry,action,userId,detail=''){return [...(entry?.history||[
 class LaboratoryService{
   constructor(){this._reconcilePromise=null}
   async samples(){return repositories.samples.all()}
-  async entries(){const [entries,samples]=await Promise.all([repositories.laboratory.all(),repositories.samples.all()]);const active=new Set(samples.map(x=>x.id));return entries.filter(x=>!x.sampleId||active.has(x.sampleId)).map(x=>({...x,slaDays:slaDaysForService(x.serviceType),maxReportDate:calculateSlaDeadline(x.receptionDate,x.serviceType)||x.maxReportDate}))}
+  async entries(sampleRows){const [entries,samples]=await Promise.all([repositories.laboratory.all(),sampleRows??repositories.samples.all()]);const active=new Set(samples.map(x=>x.id));return entries.filter(x=>!x.sampleId||active.has(x.sampleId)).map(x=>({...x,slaDays:slaDaysForService(x.serviceType),maxReportDate:calculateSlaDeadline(x.receptionDate,x.serviceType)||x.maxReportDate}))}
   async eligibleSamples(){
     const [samples,entries]=await Promise.all([this.samples(),this.entries()]);
     const official=new Set(entries.filter(x=>x.officialEntryAt).map(x=>x.sampleId));
     return samples.filter(x=>x.workflow?.workflowStage==='SAMPLE_REGISTRY' && x.workflow?.recordStatus==='INGRESADA' && !official.has(x.id));
   }
   async entryBySample(sampleId){return (await this.entries()).find(x=>x.sampleId===sampleId)||null}
-  async prepare(sampleId,{userId='LOCAL_USER'}={}){
+  async prepare(sampleId,{userId='LOCAL_USER',preview=false}={}){
     const sample=await repositories.samples.get(sampleId);if(!sample)throw new Error('Muestra no encontrada.');
     let entry=await this.entryBySample(sampleId);if(entry)return entry;
     const receptionDate=sample.receivedDate||isoDate();
-    entry=await repositories.laboratory.create({
+    const data={
       id:stableId('LAB',sampleId),schemaVersion:1,sampleId,code:sample.code,year:sample.year,codeFull:sample.codeFull,
       clientId:sample.clientId,branch:sample.branch,matrixId:sample.matrixId,groupId:sample.groupId,
       samplingDate:sample.samplingDate,decisionStatus:sample.workflow?.decisionStatus||'CONTINUAR',
       receptionDate,analyst:'',serviceType:'INTERNO',samplingMonth:monthName(sample.samplingDate),slaDays:8,
       maxReportDate:calculateSlaDeadline(receptionDate,'INTERNO'),labStatus:'PENDIENTE_INGRESO',officialEntryAt:'',officialEntryBy:'',
       history:[{action:'LAB_ENTRY_PREPARED',at:new Date().toISOString(),userId,detail:'Borrador de ingreso creado desde Registro de Muestras'}]
-    },{userId});
-    return entry;
+    };
+    return preview?data:repositories.laboratory.create(data,{userId});
   }
   async officialEntry(sampleId,input,{userId='LOCAL_USER'}={}){
     const sample=await repositories.samples.get(sampleId);if(!sample)throw new Error('Muestra no encontrada.');

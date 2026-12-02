@@ -22,8 +22,10 @@ export class GlobalSyncHealthUI{
   }
   setLiveController(x){this.liveController=x}
   addActivity(type,domain='SYSTEM',detail=''){
-    this.activity.unshift({at:now(),type,domain,detail:String(detail||'')});this.activity=this.activity.slice(0,100);this.renderActivity();
+    this.activity.unshift({at:now(),type,domain,detail:String(detail||'')});this.activity=this.activity.slice(0,100);if(this.visible())this.renderActivity();
   }
+  visible(){const el=this.$("globalSyncHealthPanel");return !!el&&el.getClientRects().length>0&&!document.hidden}
+  scheduleRefresh(){if(!this.visible()||this.refreshTimer)return;this.refreshTimer=setTimeout(()=>{this.refreshTimer=null;if(this.visible())this.refresh().catch(()=>{})},1200)}
   async init(){
     if(!this.bound){
       this.bound=true;
@@ -33,11 +35,11 @@ export class GlobalSyncHealthUI{
       this.$('healthForcePull')?.addEventListener('click',()=>this.forcePull());
       this.$('healthRestartListeners')?.addEventListener('click',()=>this.restartListeners());
       this.$('healthExport')?.addEventListener('click',()=>this.exportDiagnostic());
-      eventBus.on('sync:ack',e=>{this.lastAckAt=now();this.addActivity('ACK',e.detail?.domain,e.detail?.row?.entityId||'');this.refresh().catch(()=>{})});
+      eventBus.on('sync:ack',e=>{this.lastAckAt=now();this.addActivity('ACK',e.detail?.domain,e.detail?.row?.entityId||'');this.scheduleRefresh()});
       eventBus.on('sync:sent',e=>{this.addActivity('PUSH',e.detail?.domain,e.detail?.row?.entityId||'')});
       eventBus.on('sync:remote-applied',e=>{this.addActivity('PULL/APPLY',e.detail?.domain,e.detail?.entity?.id||'')});
       eventBus.on('sync:error',e=>{this.addActivity('ERROR',e.detail?.domain,e.detail?.error?.message||e.detail?.error||'')});
-      eventBus.on('outbox:changed',e=>{this.addActivity('OUTBOX',e.detail?.item?.domain||'SYSTEM',e.detail?.reason||'');this.refresh().catch(()=>{})});
+      eventBus.on('outbox:changed',e=>{this.addActivity('OUTBOX',e.detail?.item?.domain||'SYSTEM',e.detail?.reason||'');this.scheduleRefresh()});
     }
     await this.refreshWhenReady();
   }
@@ -115,6 +117,10 @@ export class GlobalSyncHealthUI{
   pill(ok,yes='OK',no='REVISAR'){return `<span class="pill ${ok?'ok':'danger'}">${ok?yes:no}</span>`}
   renderActivity(){const el=this.$('healthActivity');if(!el)return;el.innerHTML=this.activity.length?this.activity.slice(0,20).map(x=>`<div class="timeline-row"><b>${esc(x.type)} · ${esc(x.domain)}</b><div>${esc(x.detail||'')}</div><div class="muted">${esc(fmt(x.at))}</div></div>`).join(''):'<div class="empty">Sin eventos de sincronización registrados en esta sesión.</div>'}
   async refresh(){
+    if(this.refreshFlight)return this.refreshFlight;
+    this.refreshFlight=this.refreshInternal();try{return await this.refreshFlight}finally{this.refreshFlight=null}
+  }
+  async refreshInternal(){
     const s=await this.snapshot();this.lastSnapshot=s;
     const set=(id,v)=>{const el=this.$(id);if(el)el.textContent=String(v)};
     set('healthScore',`${s.score}%`);set('healthFirebase',s.health.connected?'CONECTADO':'DESCONECTADO');set('healthLive',`${s.activeMain}/${MAIN_LIVE.size}`);set('healthOutbox',s.outboxPending);set('healthInbox',s.inboxPending);set('healthLastAck',fmt(s.lastAckAt));set('healthDevice',s.deviceId);

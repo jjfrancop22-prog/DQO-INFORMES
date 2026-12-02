@@ -7,8 +7,8 @@ let sdkPromise=null;
 async function loadAuthSdk(){
   if(sdkPromise)return sdkPromise;
   sdkPromise=(async()=>{
-    const app=await import(`https://www.gstatic.com/firebasejs/${SDK_VERSION}/firebase-app.js`);
-    const auth=await import(`https://www.gstatic.com/firebasejs/${SDK_VERSION}/firebase-auth.js`);
+    const app=await import(/* @vite-ignore */ "https://www.gstatic.com/firebasejs/12.16.0/firebase-app.js");
+    const auth=await import(/* @vite-ignore */ "https://www.gstatic.com/firebasejs/12.16.0/firebase-auth.js");
     return {...app,...auth};
   })();
   return sdkPromise;
@@ -43,8 +43,9 @@ export class FirebaseAuthProvider extends AuthProvider{
       let initialResolved=false,resolveInitial;
       const initialState=new Promise(resolve=>{resolveInitial=resolve});
       this.unsubscribe=this.sdk.onIdTokenChanged(this.auth,async user=>{
-        this.user=user||null;this.claims={};
-        if(user){try{const r=await this.sdk.getIdTokenResult(user,false);this.claims={...(r?.claims||{})}}catch(e){this.lastError=String(e?.message||e)}}
+        let claims={};
+        if(user){try{const r=await this.sdk.getIdTokenResult(user,false);claims={...(r?.claims||{})}}catch(e){this.lastError=String(e?.message||e)}}
+        if(this.auth.currentUser===user){this.user=user||null;this.claims=claims;}
         const identity=this.identity();for(const cb of this.listeners){try{cb(identity)}catch{}}
         if(!initialResolved){initialResolved=true;resolveInitial?.()}
       });
@@ -57,13 +58,14 @@ export class FirebaseAuthProvider extends AuthProvider{
   identity(){return normalizeUser(this.user,this.claims)}
   status(){return {provider:this.name,mode:this.mode,ready:this.ready,authenticated:!!this.user,user:this.identity(),initializedAt:this.initializedAt,lastError:this.lastError}}
   onIdentityChanged(callback){this.listeners.add(callback);return ()=>this.listeners.delete(callback)}
-  async signIn({email,password}={}){if(!this.ready)await this.init();if(!this.auth)throw new Error(this.lastError||'Firebase Auth no inicializado.');if(!email||!password)throw new Error('Email y contraseña son requeridos.');const result=await this.sdk.signInWithEmailAndPassword(this.auth,String(email).trim(),String(password));return normalizeUser(result.user,(await this.sdk.getIdTokenResult(result.user,false)).claims||{})}
+  async signIn({email,password}={}){if(!this.ready)await this.init();if(!this.auth)throw new Error(this.lastError||'Firebase Auth no inicializado.');if(!email||!password)throw new Error('Email y contraseña son requeridos.');const result=await this.sdk.signInWithEmailAndPassword(this.auth,String(email).trim(),String(password));const claims=(await this.sdk.getIdTokenResult(result.user,false)).claims||{};if(this.auth.currentUser!==result.user)throw new Error("La sesión cambió durante la validación.");this.user=result.user;this.claims={...claims};return this.identity()}
   async signOut(){if(!this.ready||!this.auth)return true;await this.sdk.signOut(this.auth);return true}
   async getIdToken(forceRefresh=false){if(!this.user)return null;return this.sdk.getIdToken(this.user,!!forceRefresh)}
   async refreshIdToken(){return this.getIdToken(true)}
   async refreshIdentity(forceRefresh=true){
-    if(!this.user)return null;
-    const r=await this.sdk.getIdTokenResult(this.user,!!forceRefresh);
+    const user=this.auth?.currentUser;if(!user)return null;
+    const r=await this.sdk.getIdTokenResult(user,!!forceRefresh);
+    if(this.auth.currentUser!==user)throw new Error("La sesión cambió durante la validación.");this.user=user;
     this.claims={...(r?.claims||{})};
     const identity=this.identity();
     for(const cb of this.listeners){try{cb(identity)}catch{}}

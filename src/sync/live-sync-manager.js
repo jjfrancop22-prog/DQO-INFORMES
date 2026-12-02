@@ -68,11 +68,12 @@ export class LiveSyncManager{
     else this.restorePromise=Promise.resolve();
   }
   configuredDomains(){return DOMAIN_CONFIG.filter(x=>localStorage.getItem(this.prefKey(x.id))==='1'&&canReadCloudDomain(x.id)).map(x=>x.id)}
-  async restoreConfigured(){
+  async restoreConfigured({onProgress}={}){
     const wanted=this.configuredDomains();
     if(wanted.length){
-      this.restorePromise=this.activateMany(wanted,{manual:false}).catch(()=>[]);
-      await this.restorePromise;
+      this.restorePromise=this.activateMany(wanted,{manual:false,onProgress});
+      const results=await this.restorePromise;
+      const failed=results.filter(x=>!x.ok);if(failed.length)throw new Error(`No se sincronizaron: ${failed.map(x=>x.id).join(", ")}`);
     }else this.restorePromise=Promise.resolve();
     return this.refresh();
   }
@@ -99,36 +100,39 @@ export class LiveSyncManager{
     for(const domain of queue){try{await this.pushPending(domain)}catch{}}
     return queue.length;
   }
-  async activateMany(ids,{manual=false}={}){
+  async activateMany(ids,{manual=false,onProgress=()=>{}}={}){
     await this.ensureReady();
     const results=[];
     for(const id of ids){
-      try{await this.activateDomain(id,{manual,skipReady:true});results.push({id,ok:true})}
+      onProgress(results.length,ids.length,id);
+      try{await this.activateDomain(id,{manual,skipReady:true,deferRefresh:true});results.push({id,ok:true})}
       catch(error){results.push({id,ok:false,error:String(error?.message||error)})}
     }
+    onProgress(results.length,ids.length,"Dominios procesados");
     await this.refresh();
     return results;
   }
-  async activateAll({manual=false}={}){
+  async activateAll({manual=false,onProgress}={}){
     const btn=this.$('multiLiveActivateAll');if(btn){btn.disabled=true;btn.textContent='Activando…'}
     try{
       const allowed=DOMAIN_CONFIG.map(x=>x.id).filter(canReadCloudDomain);
-      const results=await this.activateMany(allowed,{manual});
+      const results=await this.activateMany(allowed,{manual,onProgress});
       const failed=results.filter(x=>!x.ok);
       if(failed.length)throw new Error(`${failed.length} dominio(s) no pudieron activarse: ${failed.map(x=>x.id).join(', ')}`);
       return results;
     }finally{if(btn){btn.disabled=false;btn.textContent='▶ Activar Live Sync completo'}await this.refresh()}
   }
-  async activateDomain(domain,{manual=false,skipReady=false}={}){
+  async activateDomain(domain,{manual=false,skipReady=false,deferRefresh=false}={}){
     domain=String(domain||'').toUpperCase();const d=this.domains.get(domain);if(!d)throw new Error(`Dominio no soportado: ${domain}`);
     if(!canReadCloudDomain(domain))throw new Error(`Acceso cloud denegado para ${domain}: falta permiso de lectura.`);
-    if(d.active){await this.refresh();return {active:true,reused:true}}
+    if(d.active){if(!deferRefresh)await this.refresh();return {active:true,reused:true}}
     if(!skipReady)await this.ensureReady();
     try{
       if(canWriteCloudDomain(domain))await this.pushPending(domain);
       await d.runtime.pull();
       const state=await syncStateRepository.ensure(domain);
-      d.unsubscribe=this.adapter.subscribe(domain,async change=>{
+      let chain=Promise.resolve(),failed=false;
+      d.unsubscribe=this.adapter.subscribe(domain,change=>{chain=chain.then(async()=>{if(failed||!d.active)return;
         try{
           const own=String(change.deviceId||'')===String(getDeviceId());
           if(!own){
@@ -140,16 +144,16 @@ export class LiveSyncManager{
           }
           if(change._cursor)await syncStateRepository.patch(domain,{cursor:change._cursor,status:'SYNCED',lastPullAt:now(),lastSuccessAt:now(),lastError:null,live:true});
           this.requestRefresh();
-        }catch(e){d.lastError=String(e?.message||e);await syncStateRepository.patch(domain,{status:'ERROR',lastError:d.lastError,live:d.active});this.requestRefresh()}
-      },async error=>{d.lastError=String(error?.message||error);await syncStateRepository.patch(domain,{status:'ERROR',lastError:d.lastError,live:false});d.active=false;this.requestRefresh()},{cursor:state.cursor});
+        }catch(e){failed=true;d.active=false;d.unsubscribe?.();d.lastError=String(e?.message||e);await syncStateRepository.patch(domain,{status:'ERROR',lastError:d.lastError,live:false});eventBus.emit('sync:error',{domain,error:e});this.requestRefresh()}
+      }).catch(error=>{console.error(error);eventBus.emit('sync:error',{domain,error})});},async error=>{d.lastError=String(error?.message||error);await syncStateRepository.patch(domain,{status:'ERROR',lastError:d.lastError,live:false});d.active=false;eventBus.emit('sync:error',{domain,error});this.requestRefresh()},{cursor:state.cursor});
       d.active=true;d.lastError=null;localStorage.setItem(this.prefKey(domain),'1');
       if(domain==='SAMPLES')localStorage.setItem(LEGACY_SAMPLES_PREF,'1');
       await syncStateRepository.patch(domain,{status:'SYNCED',live:true,listenerStartedAt:now(),lastError:null});
-      await this.refresh();return {active:true};
+      if(!deferRefresh)await this.refresh();return {active:true};
     }catch(e){
       try{d.unsubscribe?.()}catch{}d.unsubscribe=null;d.active=false;d.lastError=String(e?.message||e);
       if(manual)localStorage.removeItem(this.prefKey(domain));
-      await syncStateRepository.patch(domain,{status:'ERROR',live:false,lastError:d.lastError});await this.refresh();throw e;
+      await syncStateRepository.patch(domain,{status:'ERROR',live:false,lastError:d.lastError});if(!deferRefresh)await this.refresh();throw e;
     }
   }
   async stopDomain(domain,{manual=false}={}){

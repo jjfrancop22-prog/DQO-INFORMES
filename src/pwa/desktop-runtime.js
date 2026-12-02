@@ -1,5 +1,5 @@
 let deferredInstallPrompt=null;
-const PWA_RELEASE='A7.0.38';
+const PWA_RELEASE='A7.0.67';
 const isStandalone=()=>window.matchMedia?.('(display-mode: standalone)').matches||window.navigator.standalone===true;
 const byId=id=>document.getElementById(id);
 function setInstallVisible(show){for(const id of ['pepInstallApp','pepInstallAppHeader']){const el=byId(id);if(el)el.style.display=show&&!isStandalone()?'inline-flex':'none'}}
@@ -15,11 +15,11 @@ function showUpdate(registration){
   bar.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:999999;background:#173c29;color:#fff;padding:12px 14px;border-radius:12px;box-shadow:0 12px 34px #0004;display:flex;gap:11px;align-items:center;font:600 12px system-ui;max-width:min(92vw,560px)';
   bar.innerHTML='<span>🔄 <b>Nueva versión de PEP Enterprise disponible.</b> Actualice para aplicar los cambios.</span><button type="button" style="border:0;border-radius:8px;padding:8px 11px;font-weight:800;cursor:pointer;white-space:nowrap">Actualizar ahora</button>';
   bar.querySelector('button').addEventListener('click',()=>{
-    const btn=bar.querySelector('button');btn.disabled=true;btn.textContent='Actualizando…';
+    const btn=bar.querySelector('button');if(btn.dataset.ready==='true'){if(confirm('¿Guardó su trabajo? Se recargará la aplicación.'))location.reload();return;}btn.disabled=true;btn.textContent='Preparando…';setTimeout(()=>{if(btn.disabled){btn.disabled=false;btn.textContent='Reintentar actualización';}},15000);
     if(registration.waiting){registration.waiting.postMessage({type:'SKIP_WAITING'});return}
     registration.update().then(()=>{
       if(registration.waiting)registration.waiting.postMessage({type:'SKIP_WAITING'});
-      else location.reload();
+      else {btn.disabled=false;btn.dataset.ready='true';btn.textContent='Recargar cuando esté listo';}
     }).catch(()=>{btn.disabled=false;btn.textContent='Actualizar ahora'});
   });
   document.body.appendChild(bar);
@@ -33,12 +33,17 @@ async function checkForUpdate(reg){
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstallPrompt=e;setInstallVisible(true)});
 window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;setInstallVisible(false)});
 window.addEventListener('DOMContentLoaded',()=>{byId('pepInstallApp')?.addEventListener('click',installApp);byId('pepInstallAppHeader')?.addEventListener('click',installApp);setInstallVisible(false)});
-if('serviceWorker' in navigator){
-  let refreshing=false;
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refreshing)return;refreshing=true;location.reload()});
+const localDevelopment=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+if('serviceWorker' in navigator && localDevelopment){
+  // Remove only PEP workers on this origin; never clear IndexedDB.
+  navigator.serviceWorker.getRegistrations().then(regs=>Promise.all(regs.filter(r=>[r.active,r.waiting,r.installing].some(w=>w&&new URL(w.scriptURL).pathname==='/service-worker.js')).map(r=>r.unregister()))).catch(()=>{});
+}
+if('serviceWorker' in navigator && !localDevelopment){
+  let refreshing=false;let hadController=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!hadController){hadController=true;return}const bar=byId('pepPwaUpdate');if(!bar)return;const btn=bar.querySelector('button');btn.disabled=false;btn.textContent='Recargar cuando esté listo';btn.dataset.ready='true';bar.querySelector('span').textContent='Actualización preparada. Guarde su trabajo antes de recargar.';});
   window.addEventListener('load',async()=>{
     try{
-      const reg=await navigator.serviceWorker.register('/service-worker.js?v=502A7037',{updateViaCache:'none'});
+      const reg=await navigator.serviceWorker.register('/service-worker.js?v=502A7059',{updateViaCache:'none'});
       if(reg.waiting)showUpdate(reg);
       reg.addEventListener('updatefound',()=>{
         const worker=reg.installing;if(!worker)return;

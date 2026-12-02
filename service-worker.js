@@ -1,11 +1,11 @@
-const SW_VERSION='A7.0.51';
-const CACHE_NAME='pep-enterprise-static-v502a7051';
-const STATIC_ASSETS=['/manifest.webmanifest','/icons/pep-192.png','/icons/pep-512.png'];
+const SW_VERSION='A7.0.70';
+const CACHE_NAME='pep-enterprise-static-v502a7070';
+const STATIC_ASSETS=['/manifest.webmanifest','/icons/pep-192.png','/icons/pep-512.png','/icons/psi-institucional.jpg'];
 
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     try{const cache=await caches.open(CACHE_NAME);await cache.addAll(STATIC_ASSETS)}catch{}
-    await self.skipWaiting();
+    // Las actualizaciones esperan confirmación o cierre de las ventanas anteriores.
   })());
 });
 

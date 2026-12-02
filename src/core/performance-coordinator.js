@@ -35,8 +35,8 @@ class PerformanceCoordinator{
   renderPanel(){
     const host=document.getElementById('performanceMetricsBody');if(!host)return;
     const snap=this.snapshot();
-    const names=['runtime:first-auth','runtime:restore','refresh:core','module:dashboard','module:reports','module:billing','module:receivables','module:tracking'];
-    const rows=names.map(name=>{const m=snap.metrics[name];return `<tr><td><b>${name}</b></td><td>${m?m.last.toFixed(1)+' ms':'—'}</td><td>${m?m.avg.toFixed(1)+' ms':'—'}</td><td>${m?m.max.toFixed(1)+' ms':'—'}</td><td>${m?.count||0}</td></tr>`}).join('');
+    const names=[...Object.keys(snap.metrics).filter(k=>k.startsWith('access:')),'runtime:first-auth','runtime:restore','refresh:core','module:dashboard','module:reports','module:billing','module:receivables','module:tracking'];
+    const rows=names.map(name=>{const m=snap.metrics[name];return `<tr><td><b>${name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</b></td><td>${m?m.last.toFixed(1)+' ms':'—'}</td><td>${m?m.avg.toFixed(1)+' ms':'—'}</td><td>${m?m.max.toFixed(1)+' ms':'—'}</td><td>${m?.count||0}</td></tr>`}).join('');
     host.innerHTML=rows;
     const idle=document.getElementById('performanceIdleJobs');if(idle)idle.textContent=String(snap.idleJobs);
     const mem=document.getElementById('performanceMemory');if(mem)mem.textContent=snap.memory?`${(snap.memory.usedJSHeapSize/1048576).toFixed(1)} MB`:'No disponible';

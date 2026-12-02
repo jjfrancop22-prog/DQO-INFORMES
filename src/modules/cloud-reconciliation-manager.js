@@ -45,6 +45,7 @@ export class CloudReconciliationManager{
   hide(){clearInterval(this.timer);this.timer=null;const root=$('newPcBootstrapGate');if(root){root.classList.remove('show');root.setAttribute('aria-hidden','true')}}
   progress(pct,text){
     const safe=Math.max(0,Math.min(100,Number(pct||0)));
+    this.accessProgress?.(safe,text);
     if($('newPcBootstrapBar'))$('newPcBootstrapBar').style.width=`${safe}%`;
     if($('newPcBootstrapPercent'))$('newPcBootstrapPercent').textContent=`${Math.round(safe)}%`;
     if($('newPcBootstrapDetail')&&text){$('newPcBootstrapDetail').dataset.base=text;$('newPcBootstrapDetail').textContent=`${text} · ${this.elapsed()} s`;}
@@ -174,9 +175,9 @@ export class CloudReconciliationManager{
     }
     return results;
   }
-  async runAfterLogin(){
+  async runAfterLogin({onProgress=()=>{}}={}){
     if(this.running)return {ok:false,skipped:true,reason:'ALREADY_RUNNING'};
-    this.running=true;this.show();
+    this.running=true;this.accessProgress=onProgress;this.show();
     try{
       await this.ensureConnected();
       const manifest=await this.adapter.getSeedManifest?.();
@@ -213,6 +214,6 @@ export class CloudReconciliationManager{
       this.setHeaderStatus('WARN',msg);
       this.hide();
       throw error;
-    }finally{this.running=false}
+    }finally{this.running=false;this.accessProgress=null}
   }
 }

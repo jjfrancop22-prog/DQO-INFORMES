@@ -1,7 +1,7 @@
 {
-  "name": "PEP Enterprise",
-  "short_name": "PEP",
-  "description": "PEP Enterprise — Gestión Integral de Muestras",
+  "name": "PSI Nexus",
+  "short_name": "PSI Nexus",
+  "description": "PSI Nexus — Gestión Integral de Muestras",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",

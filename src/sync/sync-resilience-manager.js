@@ -2,7 +2,7 @@ import {eventBus} from '../core/event-bus.js';
 import {outboxRepository} from '../data/outbox-repository.js';
 import {auditRepository} from '../data/audit-repository.js';
 import {syncStateRepository} from '../data/sync-state-repository.js';
-import {canReadCloudDomain} from '../security/cloud-domain-access.js';
+import {canReadCloudDomain,canWriteCloudDomain} from '../security/cloud-domain-access.js';
 
 const DOMAINS=['SAMPLES','LABORATORY','REPORTS','BILLING','RECEIVABLES','CLIENTS','CATALOGS'];
 const now=()=>new Date().toISOString();
@@ -13,7 +13,7 @@ export class SyncResilienceManager{
     this.adapter=syncManager.adapter;
     this.liveController=liveController;
     this.onRecovered=onRecovered;
-    this.started=false;
+    this.started=false;this.unbind=[];this.pendingTimer=null;
     this.retryTimer=null;
     this.retryAttempt=0;
     this.recovering=false;
@@ -25,9 +25,9 @@ export class SyncResilienceManager{
     this.started=true;
     window.addEventListener('online',this.boundOnline);
     window.addEventListener('offline',this.boundOffline);
-    eventBus.on('sync:ack',e=>this.recordAck(e.detail).catch(()=>{}));
-    eventBus.on('sync:error',e=>this.scheduleRetry(e.detail?.domain||'SYSTEM'));
-    eventBus.on('outbox:changed',()=>this.checkPending().catch(()=>{}));
+    this.unbind.push(eventBus.on('sync:ack',e=>this.recordAck(e.detail).catch(()=>{})));
+    this.unbind.push(eventBus.on('sync:error',e=>this.scheduleRetry(e.detail?.domain||'SYSTEM')));
+    this.unbind.push(eventBus.on('outbox:changed',()=>{clearTimeout(this.pendingTimer);this.pendingTimer=setTimeout(()=>this.checkPending().catch(()=>{}),400)}));
     if(navigator.onLine)await this.checkPending();
     return this.status();
   }
@@ -35,7 +35,7 @@ export class SyncResilienceManager{
     window.removeEventListener('online',this.boundOnline);
     window.removeEventListener('offline',this.boundOffline);
     if(this.retryTimer)clearTimeout(this.retryTimer);
-    this.retryTimer=null;this.started=false;
+    this.retryTimer=null;this.started=false;clearTimeout(this.pendingTimer);this.unbind.splice(0).forEach(fn=>fn());
   }
   async recordAck(detail={}){
     const domain=String(detail.domain||'SYSTEM').toUpperCase();
@@ -60,36 +60,38 @@ export class SyncResilienceManager{
   }
   async checkPending(){
     const pending=await outboxRepository.pending();
-    if(pending.length&&navigator.onLine)this.scheduleRetry('OUTBOX_PENDING');
+    if(pending.some(x=>canWriteCloudDomain(x.domain))&&navigator.onLine)this.scheduleRetry('OUTBOX_PENDING');
     return pending.length;
   }
   async recover(reason='MANUAL'){
+    if(!this.started||!navigator.onLine)return {connected:false};
     if(this.recovering)return {busy:true};
     this.recovering=true;
     try{
       let health=await this.adapter.health();
       if(!health.connected&&health.configured&&typeof this.adapter.restoreConnection==='function')health=await this.adapter.restoreConnection();
-      if(!health.connected)return {connected:false,reason};
+      if(!health.connected){this.scheduleRetry();return {connected:false,reason};}
       const results=[];
+      const pending=await outboxRepository.pending();
       for(const domain of DOMAINS.filter(canReadCloudDomain)){
+        if(!this.started)break;
         try{
-          if(this.liveController?.domains?.get(domain)?.active!==true){
-            await this.liveController?.activateDomain?.(domain,{manual:false});
-          }
-          const runtime=this.manager.domain(domain);
-          const pushed=await runtime.processPending({allowDeletes:true});
-          const pulled=await runtime.pull();
-          results.push({domain,ok:true,pushed,pulled});
-        }catch(error){
-          results.push({domain,ok:false,error:String(error?.message||error)});
-        }
+          const active=this.liveController?.domains?.get(domain)?.active===true;
+          if(!active)await this.liveController?.activateDomain?.(domain,{manual:false});
+          if(active&&canWriteCloudDomain(domain)&&pending.some(x=>x.domain===domain)){
+            const pushed=await this.liveController.pushPending(domain);
+            results.push({domain,ok:!pushed?.busy&&!pushed?.offline,pushed});
+          }else if(!active)results.push({domain,ok:true});
+        }catch(error){results.push({domain,ok:false,error:String(error?.message||error)})}
       }
+      const remaining=(await outboxRepository.pending()).filter(x=>canWriteCloudDomain(x.domain));
+      if(remaining.length){this.scheduleRetry(remaining[0].domain);return {connected:true,recovered:false,reason,results};}
       const failed=results.filter(x=>!x.ok);
       if(failed.length){this.scheduleRetry(failed[0].domain);return {connected:true,recovered:false,reason,results}}
       this.retryAttempt=0;
       if(this.retryTimer)clearTimeout(this.retryTimer);this.retryTimer=null;
       await auditRepository.record({action:'SYNC_RECOVERY_COMPLETE',domain:'SYSTEM',userId:'SYNC_ENGINE',metadata:{reason,domains:results.map(x=>x.domain),recoveredAt:now()}});
-      await this.onRecovered({reason,results});
+      if(results.length&&this.started)await this.onRecovered({reason,results});
       return {connected:true,recovered:true,reason,results};
     }finally{this.recovering=false}
   }

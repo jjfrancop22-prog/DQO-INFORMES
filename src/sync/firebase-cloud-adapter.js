@@ -8,8 +8,8 @@ let sdkPromise=null;
 async function loadSdk(){
   if(sdkPromise)return sdkPromise;
   sdkPromise=(async()=>{
-    const app=await import(`https://www.gstatic.com/firebasejs/${SDK_VERSION}/firebase-app.js`);
-    const fs=await import(`https://www.gstatic.com/firebasejs/${SDK_VERSION}/firebase-firestore.js`);
+    const app=await import(/* @vite-ignore */ "https://www.gstatic.com/firebasejs/12.16.0/firebase-app.js");
+    const fs=await import(/* @vite-ignore */ "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js");
     return {...app,...fs};
   })();
   return sdkPromise;
